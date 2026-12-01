@@ -1,0 +1,9 @@
+.econaught/
+.econaught-versions/
+build/
+eco-stuff/
+elm-stuff/
+src/SelfSource.elm
+.DS_Store
+
+
