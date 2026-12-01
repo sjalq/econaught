@@ -113,8 +113,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b"overloaded")
             return
 
-        # Unclosed ```sh fence at EOF must NOT execute!
-        content = "Truncated:\n```sh\necho SHOULD_NOT_RUN"
+        if state["calls"] == 2:
+            # Unclosed ```sh fence at EOF must NOT execute!
+            content = "Truncated:\n```sh\necho SHOULD_NOT_RUN"
+        elif state["calls"] == 3:
+            # DeepSeek DSML fallback must execute cleanly!
+            content = '<｜DSML｜ calls>\n<｜DSML｜ invoke name="shell">\n<｜DSML｜ parameter name="command" string="true">echo DSML_FALLBACK_OK</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>'
+        else:
+            content = "DSML done."
         raw = f'data: {json.dumps({"choices": [{"delta": {"content": content}}]})}\n\ndata: [DONE]\n\n'.encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -132,7 +138,7 @@ env["H_COLOR"] = "never"
 
 p = subprocess.run(
     [bin_path, "--url", f"http://127.0.0.1:{port}/v1/chat/completions", "--key", "k"],
-    input="hello\n/retry\n",
+    input="hello\n/retry\nrun dsml\n",
     text=True,
     capture_output=True,
     env=env,
@@ -140,10 +146,11 @@ p = subprocess.run(
 )
 srv.shutdown()
 assert p.returncode == 10, f"expected 10, got {p.returncode}\n{p.stdout}\n{p.stderr}"
-assert state["calls"] == 2, f"expected 2 calls, got {state['calls']}"
+assert state["calls"] == 4, f"expected 4 calls, got {state['calls']}"
 assert state["msgs"][1] == [{"role": "user", "content": "hello"}], f"duplicate user msg on retry: {state['msgs'][1]}"
 assert "SHOULD_NOT_RUN\n[exit" not in p.stdout, f"unclosed fence executed!\n{p.stdout}"
-print("  unclosed fence rejected + /retry clean: OK")
+assert "DSML_FALLBACK_OK" in p.stdout and "[exit 0]" in p.stdout, f"DSML fallback did not execute!\n{p.stdout}"
+print("  unclosed fence rejected + /retry clean + DSML fallback: OK")
 PYEOF
 
 echo "[3/7] Self-upgrade rollback on broken Elm edit (including candidate-added file)..."

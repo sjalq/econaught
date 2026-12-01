@@ -822,7 +822,7 @@ buildSystemPrompt app eco files =
         ++ "Runtime: rootDir=" ++ app.cfg.rootDir ++ ", selfBin=" ++ app.cfg.selfBin ++ ", eco=" ++ eco ++ "\n"
         ++ sourceLine
         ++ ecoHint
-        ++ "To run shell commands, emit a closed fenced ```sh block. When no command is needed, respond in plain text.\n"
+        ++ "To run shell commands, emit ONLY a closed fenced ```sh block (never XML/DSML tool tags like <|DSML|>). When no command is needed, respond in plain text.\n"
         ++ "Self-upgrade: editing src/*.elm or elm.json in rootDir automatically embeds the new source, compiles with eco, saves state, and hot-swaps.\n"
         ++ "Keep shared types in src/Types.elm. If a compile fails, src/ rolls back and failed edits are preserved in " ++ app.cfg.rootDir ++ "/.econaught/broken/ so you can copy and patch them instead of rewriting from scratch."
 
@@ -858,8 +858,65 @@ extractShellCode text =
 
                     else
                         go rest True fenceLen blocks (line :: cur)
+        fenced =
+            go (String.split "\n" text) False 0 [] []
     in
-    go (String.split "\n" text) False 0 [] []
+    if String.isEmpty fenced then
+        extractDsmlCommands text
+
+    else
+        fenced
+
+
+extractDsmlCommands : String -> String
+extractDsmlCommands raw =
+    let
+        norm =
+            String.replace "｜" "|" raw
+
+        closeTag =
+            "</|DSML| parameter>"
+
+        go s acc =
+            case List.head (String.indexes "<|DSML| parameter" s) of
+                Nothing ->
+                    acc |> List.reverse |> List.filter (String.trim >> String.isEmpty >> not) |> String.join "\n"
+
+                Just start ->
+                    let
+                        afterStart =
+                            String.dropLeft start s
+                    in
+                    case List.head (String.indexes ">" afterStart) of
+                        Nothing ->
+                            go "" acc
+
+                        Just gt ->
+                            let
+                                openTag =
+                                    String.left gt afterStart
+
+                                bodyAndRest =
+                                    String.dropLeft (gt + 1) afterStart
+                            in
+                            case List.head (String.indexes closeTag bodyAndRest) of
+                                Nothing ->
+                                    go "" acc
+
+                                Just end ->
+                                    let
+                                        body =
+                                            String.left end bodyAndRest
+
+                                        rest =
+                                            String.dropLeft (end + String.length closeTag) bodyAndRest
+
+                                        isCmd =
+                                            String.contains "name=\"command\"" openTag || String.contains "name=\"cmd\"" openTag
+                                    in
+                                    go rest (if isCmd then body :: acc else acc)
+    in
+    go norm []
 
 
 truncateWithNotice : Int -> String -> String
